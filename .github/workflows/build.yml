@@ -1,0 +1,196 @@
+# 构建镜像并推到 ghcr.io/<用户名>/<仓库名>，VPS 上只需 docker compose pull。
+#
+# 两个架构各在自己的原生 runner 上构建（不用 QEMU 模拟，速度差几倍），最后合并成一个
+# 多架构标签：VPS（x86）拉到 amd64，Apple Silicon 的 Mac 拉到 arm64。
+#
+# 什么时候构建：
+#   - push 到 main 且改了构建相关文件：总是构建
+#   - 手动 Run workflow：总是构建（顺便把 Open VSX 上的扩展刷新到最新）
+#   - 每天定时检查：只有 cs50/codespace 底包、code-server 版本或构建文件变了才构建，
+#     否则几秒就结束，不会产生新镜像，VPS 也就不会无意义地重新拉取
+
+name: 构建镜像
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - entrypoint.sh
+      - settings.json
+      - .dockerignore
+      - .github/workflows/build.yml
+  schedule:
+    - cron: "23 19 * * *"   # UTC 19:23 = 北京时间 03:23
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+# 同一时间只跑一个，后来的排队，避免两次构建交错推送 latest
+concurrency:
+  group: build-image
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: 确定版本
+    runs-on: ubuntu-24.04
+    outputs:
+      image: ${{ steps.v.outputs.image }}
+      base: ${{ steps.v.outputs.base }}
+      code_server: ${{ steps.v.outputs.code_server }}
+      fingerprint: ${{ steps.v.outputs.fingerprint }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"   # ghcr 要求全小写
+
+          # 把这次要用的底包（多架构索引的 digest）和 code-server 版本固定下来，两个架构共用
+          base=$(docker buildx imagetools inspect cs50/codespace:latest --format '{{json .Manifest}}' | jq -r .digest)
+          code_server=$(gh api repos/coder/code-server/releases/latest --jq .tag_name)
+          code_server=${code_server#v}
+
+          # 输入指纹：底包 + code-server + 构建文件内容。和 latest 上记录的一致就说明没有变化
+          fingerprint=$( { echo "$base" "$code_server"; sha256sum Dockerfile entrypoint.sh settings.json; } | sha256sum | cut -c1-16)
+          current=$(docker buildx imagetools inspect --raw "$image:latest" 2>/dev/null \
+                      | jq -r '.annotations["cs50-selfhost.fingerprint"] // empty' || true)
+
+          build=true
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$current" = "$fingerprint" ]; then
+            build=false
+          fi
+
+          {
+            echo "image=$image"
+            echo "base=$base"
+            echo "code_server=$code_server"
+            echo "fingerprint=$fingerprint"
+            echo "build=$build"
+          } | tee -a "$GITHUB_OUTPUT"
+
+          {
+            echo "| 项目 | 值 |"
+            echo "|---|---|"
+            echo "| 底包 | \`cs50/codespace@$base\` |"
+            echo "| code-server | $code_server |"
+            echo "| 指纹 | 本次 \`$fingerprint\`，latest 上 \`${current:-无}\` |"
+            echo "| 是否构建 | $build |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: 构建 ${{ matrix.arch }}
+    needs: prepare
+    if: needs.prepare.outputs.build == 'true'
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          # 只给 x86 VPS 用的话，可以删掉下面这三行
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # 底包解压后有好几 GB，标准 runner 文档只保证 14 GB；空间不够时删掉用不到的预装工具链
+      - name: 检查磁盘空间
+        run: |
+          df -h /
+          if [ "$(df --output=avail -BG / | tail -1 | tr -dc 0-9)" -lt 20 ]; then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+            df -h /
+          fi
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # 不用构建缓存：只在输入变化时才构建，缓存很少命中，反而会把扩展冻结在旧版本
+      - id: build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          build-args: |
+            BASE_IMAGE=cs50/codespace@${{ needs.prepare.outputs.base }}
+            CODE_SERVER_VERSION=${{ needs.prepare.outputs.code_server }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            cs50-selfhost.base=cs50/codespace@${{ needs.prepare.outputs.base }}
+            cs50-selfhost.code-server=${{ needs.prepare.outputs.code_server }}
+          tags: ${{ needs.prepare.outputs.image }}
+          outputs: type=image,push-by-digest=true,name-canonical=true,push=true
+
+      - name: 记录 digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge:
+    name: 合并并打标签
+    needs: [prepare, build]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-*
+          merge-multiple: true
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # latest 给 VPS 日常使用；日期标签（北京时间）用来回滚
+      - name: 推送 latest 和日期标签
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          IMAGE: ${{ needs.prepare.outputs.image }}
+          FINGERPRINT: ${{ needs.prepare.outputs.fingerprint }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          day=$(TZ=Asia/Shanghai date +%Y%m%d)
+          docker buildx imagetools create \
+            -t "$IMAGE:latest" -t "$IMAGE:$day" \
+            --annotation "index:org.opencontainers.image.source=$SOURCE" \
+            --annotation "index:cs50-selfhost.fingerprint=$FINGERPRINT" \
+            $(printf "$IMAGE@sha256:%s " *)
+          docker buildx imagetools inspect "$IMAGE:latest"
+          echo "已推送 \`$IMAGE:latest\` 和 \`$IMAGE:$day\`" >> "$GITHUB_STEP_SUMMARY"

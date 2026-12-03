@@ -1,0 +1,31 @@
+name: cs50
+
+services:
+  cs50:
+    # 由 GitHub Actions 构建好的镜像，地址写在 .env 里（回滚时改标签即可）
+    image: ${CS50_IMAGE:?请在 .env 里设置 CS50_IMAGE}
+    container_name: cs50
+    hostname: cs50
+    restart: unless-stopped
+    init: true                              # 回收终端里退出的子进程
+    env_file: .env                          # PASSWORD、CS50_DOMAIN、TZ
+    volumes:
+      - ./data/workspace:/workspaces/cs50   # 你的作业代码
+      - ./data/home:/home/ubuntu            # SSH 密钥、编辑器设置、shell 历史
+    networks:
+      - dockernetwork
+    # 不映射端口到宿主机：NPM 通过 dockernetwork 直接访问 cs50:8888
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"                     # 单个日志文件上限
+        max-file: "3"                       # 最多保留 3 个，总计约 30 MB
+        compress: "true"                    # 轮转出去的旧日志压缩保存
+    # gdb 默认会提示无法关闭 ASLR（不影响使用）。CS50 官方本地运行时会放开 seccomp，
+    # 公网机器上不建议这样做：
+    # security_opt:
+    #   - seccomp=unconfined
+
+networks:
+  dockernetwork:
+    external: true

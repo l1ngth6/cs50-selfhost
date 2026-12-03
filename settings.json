@@ -1,0 +1,177 @@
+{
+    "accessibility.signals.terminalBell": {
+        "sound": "on"
+    },
+    "breadcrumbs.enabled": false,
+    "cs50.watchPorts": [
+        5000,
+        8080,
+        8082,
+        8787
+    ],
+    "diffEditor.diffAlgorithm": "advanced",
+    "diffEditor.ignoreTrimWhitespace": false,
+    "editor.autoClosingQuotes": "never",
+    "editor.colorDecorators": false,
+    "editor.emptySelectionClipboard": false,
+    "editor.folding": false,
+    "editor.foldingHighlight": false,
+    "editor.formatOnSave": false,
+    "editor.guides.indentation": false,
+    "editor.hover.enabled": "off",
+    "editor.lightbulb.enabled": "off",
+    "editor.matchBrackets": "never",
+    "editor.mouseWheelZoom": true,
+    "editor.minimap.enabled": false,
+    "editor.occurrencesHighlight": "off",
+    "editor.parameterHints.enabled": false,
+    "editor.quickSuggestions": {
+        "other": "off",
+        "comments": "off",
+        "strings": "off"
+    },
+    "editor.renderWhitespace": "selection",
+    "editor.selectionHighlight": false,
+    "editor.semanticTokenColorCustomizations": {
+        "[GitHub Dark Default]": {
+            "rules": {
+                "type": "#FF7E76"
+            }
+        },
+        "[GitHub Light Default]": {
+            "rules": {
+                "type": "#D2343F"
+            }
+        }
+    },
+    "editor.stickyScroll.enabled": false,
+    "editor.suggestOnTriggerCharacters": false,
+    "extensions.ignoreRecommendations": true,
+    "explorer.autoOpenDroppedFile": false,
+    "explorer.compactFolders": false,
+    "files.autoSave": "afterDelay",
+    "files.autoSaveDelay": 1000,
+    "files.exclude": {
+        "**/.*": true
+    },
+    "files.insertFinalNewline": true,
+    "files.trimTrailingWhitespace": true,
+    "files.watcherExclude": {
+        "**/.git/objects/**": true,
+        "**/.git/subtree-cache/**": true,
+        "**/node_modules/*/**": true
+    },
+    "git.autofetch": true,
+    "git.decorations.enabled": false,
+    "git.terminalAuthentication": true,
+    "github.gitAuthentication": true,
+    "chat.disableAIFeatures": true,
+    "html.autoCreateQuotes": false,
+    "html.format.indentInnerHtml": true,
+    "html.suggest.html5": false,
+    "js/ts.format.insertSpaceAfterFunctionKeywordForAnonymousFunctions": false,
+    "js/ts.suggest.enabled": false,
+    "js/ts.validate.enabled": false,
+    "Prettier-SQL.keywordCase": "upper",
+    "problems.decorations.enabled": false,
+    "problems.visibility": false,
+    "python.terminal.executeInFileDir": true,
+    "python.terminal.shellIntegration.enabled": false,
+    "[python]": {
+        "editor.defaultFormatter": "ms-python.autopep8"
+    },
+    "remote.autoForwardPorts": true,
+    "remote.autoForwardPortsSource": "process",
+    "remote.portsAttributes": {
+        "5000": {
+            "onAutoForward": "silent"
+        },
+        "5900": {
+            "onAutoForward": "silent"
+        },
+        "6081": {
+            "onAutoForward": "silent"
+        },
+        "8080": {
+            "onAutoForward": "silent"
+        },
+        "8082": {
+            "onAutoForward": "silent"
+        },
+        "8787": {
+            "onAutoForward": "silent"
+        }
+    },
+    "remote.otherPortsAttributes": {
+        "onAutoForward": "ignore"
+    },
+    "scm.countBadge": "off",
+    "terminal.integrated.commandsToSkipShell": [
+        "workbench.action.toggleSidebarVisibility"
+    ],
+    "terminal.integrated.enableVisualBell": true,
+    "terminal.integrated.defaultProfile.linux": "bash",
+    "terminal.integrated.gpuAcceleration": "off",
+    "terminal.integrated.profiles.linux": {
+        "JavaScript Debug Terminal": null,
+        "Sysadmins": {
+            "path": "sudo",
+            "args": [
+                "bash"
+            ]
+        }
+    },
+    "terminal.integrated.persistentSessionReviveProcess": "never",
+    "terminal.integrated.sendKeybindingsToShell": true,
+    "terminal.integrated.shellIntegration.enabled": true,
+    "terminal.integrated.shellIntegration.decorationsEnabled": "never",
+    "terminal.integrated.showExitAlert": false,
+    "terminal.integrated.tabs.description": "${task}${separator}${local}",
+    "terminal.integrated.tabs.showActiveTerminal": "never",
+    "window.autoDetectColorScheme": true,
+    "workbench.colorCustomizations": {
+        "editor.lineHighlightBorder": "#0000",
+        "editorError.foreground": "#0000",
+        "editorWarning.foreground": "#0000",
+        "editorGutter.addedBackground": "#0000",
+        "editorGutter.deletedBackground": "#0000",
+        "editorGutter.modifiedBackground": "#0000",
+        "[GitHub Dark Default]": {
+            "activityBar.background": "#000",
+            "editor.background": "#000",
+            "editor.lineHighlightBackground": "#0000",
+            "editor.lineHighlightBorder": "#0000",
+            "editorWhitespace.foreground": "#59A5FC",
+            "panel.background": "#000",
+            "sideBar.background": "#000",
+            "terminal.foreground": "#fff",
+            "terminal.background": "#000"
+        },
+        "[GitHub Light Default]": {
+            "activityBar.background": "#fff",
+            "editor.background": "#fff",
+            "editor.lineHighlightBackground": "#fff0",
+            "editor.lineHighlightBorder": "#fff0",
+            "editorWhitespace.foreground": "#1167D7",
+            "panel.background": "#fff",
+            "sideBar.background": "#fff",
+            "terminal.foreground": "#000",
+            "terminal.background": "#fff"
+        }
+    },
+    "window.commandCenter": false,
+    "workbench.editorAssociations": {
+        "*.wav": "vscode.audioPreview"
+    },
+    "workbench.editor.closeOnFileDelete": true,
+    "workbench.editor.enablePreview": false,
+    "workbench.editor.labelFormat": "medium",
+    "workbench.iconTheme": "vs-minimal",
+    "workbench.layoutControl.enabled": false,
+    "workbench.preferredDarkColorTheme": "GitHub Dark Default",
+    "workbench.preferredLightColorTheme": "GitHub Light Default",
+    "workbench.startupEditor": "none",
+    "workbench.statusBar.visible": false,
+    "workbench.tips.enabled": false,
+    "workbench.welcomePage.walkthroughs.openOnInstall": false
+}
