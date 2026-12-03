@@ -12,7 +12,7 @@
 | `compose.yaml` / `.env.example` | 部署配置（项目名和容器名都是 `cs50`） |
 | `.github/workflows/build.yml` | 在 GitHub Actions 上构建镜像，推到 ghcr.io，VPS 只负责拉取 |
 
-镜像在 GitHub Actions 上构建，VPS 只拉成品，自己不再编译。amd64 和 arm64 各在自己的原生 runner 上构建（不用 QEMU 模拟），合并成一个多架构标签：x86 的 VPS 拉到 amd64，Apple Silicon 的 Mac 拉到 arm64，本机也能用同一个镜像试跑。
+镜像在 GitHub Actions 上构建，VPS 只拉成品，自己不再编译。amd64 和 arm64 各在自己的原生 runner 上构建（不用 QEMU 模拟），合并成一个多架构标签：x86 VPS 拉到 amd64，ARM VPS 拉到 arm64，同一份配置两种机器都能用。
 
 ## 地址规划
 
@@ -72,7 +72,9 @@ push 后 Actions 会自动开始构建，几分钟后在仓库首页右侧的 Pa
 
 package 的可见性和仓库是分开设置的：Packages → `cs50-selfhost` → Package settings → Change visibility。
 
-公开仓库 60 天没有任何提交时，GitHub 会暂停定时任务，在 Actions 页面点一下就能重新启用。只给 x86 VPS 用、不需要 arm64 的话，把 workflow 里 `arm64` 那三行删掉即可。
+公开仓库 60 天没有任何提交时，GitHub 会暂停定时任务，在 Actions 页面点一下就能重新启用。
+
+**两个架构的分工**：amd64 是现在 VPS 用的架构，构建失败就不发布，VPS 继续用旧镜像；arm64 是为将来换 ARM VPS 准备的，它失败时照常发布 amd64（这次的 `latest` 里暂时没有 arm64），Actions 页面会有警告，第二天的定时检查会自动重试。将来换成 ARM VPS 的话，把 workflow 里两项的 `required` 对调；完全不需要 arm64，就把 workflow 里 `arm64` 那一项删掉。
 
 ### 2. 安装 Docker（Debian）
 

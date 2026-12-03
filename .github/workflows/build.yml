@@ -1,7 +1,9 @@
 # 构建镜像并推到 ghcr.io/<用户名>/<仓库名>，VPS 上只需 docker compose pull。
 #
 # 两个架构各在自己的原生 runner 上构建（不用 QEMU 模拟，速度差几倍），最后合并成一个
-# 多架构标签：VPS（x86）拉到 amd64，Apple Silicon 的 Mac 拉到 arm64。
+# 多架构标签：x86 VPS 拉到 amd64，ARM VPS 拉到 arm64。
+# amd64 是现在 VPS 用的架构，必须成功；arm64 是为将来换 ARM VPS 准备的，它失败时
+# 照常发布 amd64，只在 Actions 页面给出警告，第二天的定时检查会自动重试。
 #
 # 什么时候构建：
 #   - push 到 main 且改了构建相关文件：总是构建
@@ -104,17 +106,23 @@ jobs:
     needs: prepare
     if: needs.prepare.outputs.build == 'true'
     strategy:
-      fail-fast: true
+      # 一个架构失败时不取消另一个
+      fail-fast: false
       matrix:
         include:
+          # 现在 VPS 用的架构：必须成功，否则这次不发布
           - arch: amd64
             platform: linux/amd64
             runner: ubuntu-24.04
-          # 只给 x86 VPS 用的话，可以删掉下面这三行
+            required: true
+          # 为将来换 ARM VPS 准备：失败不影响 amd64 发布。完全不需要的话删掉这四行
           - arch: arm64
             platform: linux/arm64
             runner: ubuntu-24.04-arm
+            required: false
     runs-on: ${{ matrix.runner }}
+    # 非必需架构失败时，整次运行不算失败
+    continue-on-error: ${{ !matrix.required }}
     steps:
       - uses: actions/checkout@v7
 
@@ -157,30 +165,40 @@ jobs:
           tags: ${{ needs.prepare.outputs.image }}
           outputs: type=image,push-by-digest=true,name-canonical=true,push=true
 
-      - name: 记录 digest
+      # 不论成败都上报：是否必需，以及成功时的 digest。合并时据此决定带上哪些架构
+      - name: 记录结果
+        if: always()
         env:
+          OUTCOME: ${{ steps.build.outcome }}
           DIGEST: ${{ steps.build.outputs.digest }}
+          REQUIRED: ${{ matrix.required }}
         run: |
-          mkdir -p "$RUNNER_TEMP/digests"
-          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+          mkdir -p "$RUNNER_TEMP/result"
+          echo "$REQUIRED" > "$RUNNER_TEMP/result/required"
+          if [ "$OUTCOME" = success ] && [ -n "$DIGEST" ]; then
+            echo "$DIGEST" > "$RUNNER_TEMP/result/digest"
+          fi
 
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
-          name: digests-${{ matrix.arch }}
-          path: ${{ runner.temp }}/digests/*
+          name: result-${{ matrix.arch }}
+          path: ${{ runner.temp }}/result/
           if-no-files-found: error
           retention-days: 1
 
   merge:
     name: 合并并打标签
     needs: [prepare, build]
+    # 有架构失败时也要运行：是否发布由下面的脚本按“必需架构是否成功”决定
+    if: ${{ !cancelled() && needs.prepare.outputs.build == 'true' }}
     runs-on: ubuntu-24.04
     steps:
+      # 每个架构的结果各在一个子目录里：result-amd64/、result-arm64/
       - uses: actions/download-artifact@v8
         with:
-          path: ${{ runner.temp }}/digests
-          pattern: digests-*
-          merge-multiple: true
+          path: ${{ runner.temp }}/results
+          pattern: result-*
 
       - uses: docker/setup-buildx-action@v4
 
@@ -192,7 +210,7 @@ jobs:
 
       # latest 给 VPS 日常使用；日期标签（北京时间）用来回滚
       - name: 推送 latest 和日期标签
-        working-directory: ${{ runner.temp }}/digests
+        working-directory: ${{ runner.temp }}/results
         env:
           IMAGE: ${{ needs.prepare.outputs.image }}
           DAY: ${{ needs.prepare.outputs.day }}
@@ -200,12 +218,43 @@ jobs:
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
+          refs=() built=() missing=()
+          required_ok=0
+          for dir in result-*/; do
+            arch=${dir#result-}; arch=${arch%/}
+            required=$(cat "$dir/required")
+            if [ -s "$dir/digest" ]; then
+              refs+=("$IMAGE@$(cat "$dir/digest")")
+              built+=("$arch")
+              if [ "$required" = true ]; then required_ok=$((required_ok + 1)); fi
+            elif [ "$required" = true ]; then
+              echo "::error::$arch 构建失败，这次不发布新镜像，VPS 继续用旧的"
+              exit 1
+            else
+              missing+=("$arch")
+            fi
+          done
+          if [ "$required_ok" -eq 0 ]; then
+            echo "::error::没有拿到必需架构的构建结果，这次不发布新镜像"
+            exit 1
+          fi
+
+          # 有非必需架构失败时，指纹加 -partial：和下次算出的指纹对不上，第二天定时检查会重试
+          fingerprint=$FINGERPRINT
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::warning::${missing[*]} 构建失败，这次只发布 ${built[*]}；明天的定时检查会自动重试"
+            fingerprint="$FINGERPRINT-partial"
+          fi
+
           # 多架构镜像在 GHCR 页面上显示的描述取自索引上的注解
           docker buildx imagetools create \
             -t "$IMAGE:latest" -t "$IMAGE:$DAY" \
             --annotation "index:org.opencontainers.image.description=CS50 自托管环境：cs50/codespace + code-server（浏览器版 VS Code）" \
             --annotation "index:org.opencontainers.image.source=$SOURCE" \
-            --annotation "index:cs50-selfhost.fingerprint=$FINGERPRINT" \
-            $(printf "$IMAGE@sha256:%s " *)
+            --annotation "index:cs50-selfhost.fingerprint=$fingerprint" \
+            "${refs[@]}"
           docker buildx imagetools inspect "$IMAGE:latest"
-          echo "已推送 \`$IMAGE:latest\` 和 \`$IMAGE:$DAY\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "已推送 \`$IMAGE:latest\` 和 \`$IMAGE:$DAY\`，包含：${built[*]}" >> "$GITHUB_STEP_SUMMARY"
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "未包含（构建失败）：${missing[*]}" >> "$GITHUB_STEP_SUMMARY"
+          fi
