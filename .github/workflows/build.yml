@@ -43,6 +43,8 @@ jobs:
       code_server: ${{ steps.v.outputs.code_server }}
       fingerprint: ${{ steps.v.outputs.fingerprint }}
       build: ${{ steps.v.outputs.build }}
+      day: ${{ steps.v.outputs.day }}
+      created: ${{ steps.v.outputs.created }}
     steps:
       - uses: actions/checkout@v7
 
@@ -74,12 +76,18 @@ jobs:
             build=false
           fi
 
+          # 日期标签（北京时间）和构建时间在这里算一次，各个 job 共用，避免跨零点时对不上
+          day=$(TZ=Asia/Shanghai date +%Y%m%d)
+          created=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
           {
             echo "image=$image"
             echo "base=$base"
             echo "code_server=$code_server"
             echo "fingerprint=$fingerprint"
             echo "build=$build"
+            echo "day=$day"
+            echo "created=$created"
           } | tee -a "$GITHUB_OUTPUT"
 
           {
@@ -136,7 +144,12 @@ jobs:
           build-args: |
             BASE_IMAGE=cs50/codespace@${{ needs.prepare.outputs.base }}
             CODE_SERVER_VERSION=${{ needs.prepare.outputs.code_server }}
+          # 前四个覆盖从 Ubuntu 底包继承来的同名标签（否则镜像会显示成 "ubuntu 26.04"）
           labels: |
+            org.opencontainers.image.title=cs50-selfhost
+            org.opencontainers.image.description=CS50 自托管环境：cs50/codespace + code-server（浏览器版 VS Code）
+            org.opencontainers.image.version=${{ needs.prepare.outputs.day }}
+            org.opencontainers.image.created=${{ needs.prepare.outputs.created }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             cs50-selfhost.base=cs50/codespace@${{ needs.prepare.outputs.base }}
@@ -182,15 +195,17 @@ jobs:
         working-directory: ${{ runner.temp }}/digests
         env:
           IMAGE: ${{ needs.prepare.outputs.image }}
+          DAY: ${{ needs.prepare.outputs.day }}
           FINGERPRINT: ${{ needs.prepare.outputs.fingerprint }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
-          day=$(TZ=Asia/Shanghai date +%Y%m%d)
+          # 多架构镜像在 GHCR 页面上显示的描述取自索引上的注解
           docker buildx imagetools create \
-            -t "$IMAGE:latest" -t "$IMAGE:$day" \
+            -t "$IMAGE:latest" -t "$IMAGE:$DAY" \
+            --annotation "index:org.opencontainers.image.description=CS50 自托管环境：cs50/codespace + code-server（浏览器版 VS Code）" \
             --annotation "index:org.opencontainers.image.source=$SOURCE" \
             --annotation "index:cs50-selfhost.fingerprint=$FINGERPRINT" \
             $(printf "$IMAGE@sha256:%s " *)
           docker buildx imagetools inspect "$IMAGE:latest"
-          echo "已推送 \`$IMAGE:latest\` 和 \`$IMAGE:$day\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "已推送 \`$IMAGE:latest\` 和 \`$IMAGE:$DAY\`" >> "$GITHUB_STEP_SUMMARY"

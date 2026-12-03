@@ -40,7 +40,7 @@
 
 ## 部署
 
-镜像压缩后约 1.4 GB，建议 VPS 至少 2 GB 内存、10 GB 以上空闲磁盘。
+镜像压缩后约 1.7 GB（其中 cs50/codespace 底包约 1.4 GB），建议 VPS 至少 2 GB 内存、10 GB 以上空闲磁盘。
 
 ### 1. 推到 GitHub，构建镜像（在自己电脑上做）
 
@@ -113,7 +113,7 @@ git clone https://github.com/l1ngth6/cs50-selfhost.git cs50 && cd cs50
 cp .env.example .env
 nano .env                          # 改 CS50_IMAGE、PASSWORD、CS50_DOMAIN
 mkdir -p data/workspace data/home
-docker compose pull                # 第一次要拉约 1.4 GB，耐心等
+docker compose pull                # 第一次要拉约 1.7 GB，耐心等
 docker compose up -d
 docker compose logs -f             # 看到 "HTTP server listening on http://0.0.0.0:8888/" 即成功
 ```
